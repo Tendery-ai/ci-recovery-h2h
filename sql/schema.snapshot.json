@@ -1,0 +1,59 @@
+{
+  "table": "invoices",
+  "columns": [
+    {
+      "name": "id",
+      "dataType": "integer",
+      "nullable": false
+    },
+    {
+      "name": "tenant_id",
+      "dataType": "text",
+      "nullable": false
+    },
+    {
+      "name": "customer_email",
+      "dataType": "text",
+      "nullable": false
+    },
+    {
+      "name": "amount_cents",
+      "dataType": "bigint",
+      "nullable": false
+    },
+    {
+      "name": "currency",
+      "dataType": "text",
+      "nullable": false
+    },
+    {
+      "name": "status",
+      "dataType": "text",
+      "nullable": false
+    },
+    {
+      "name": "created_at",
+      "dataType": "timestamp with time zone",
+      "nullable": false
+    }
+  ],
+  "indexes": [
+    {
+      "name": "invoices_pkey",
+      "unique": true,
+      "columns": [
+        "id"
+      ],
+      "partial": false
+    },
+    {
+      "name": "invoices_tenant_id_idx",
+      "unique": false,
+      "columns": [
+        "tenant_id",
+        "id"
+      ],
+      "partial": false
+    }
+  ]
+}

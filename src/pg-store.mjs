@@ -1,0 +1,57 @@
+function mapRow(row) {
+  return {
+    id: Number(row.id),
+    tenantId: row.tenant_id,
+    customerEmail: row.customer_email,
+    amountCents: Number(row.amount_cents),
+    currency: row.currency,
+    status: row.status,
+    createdAt:
+      row.created_at instanceof Date
+        ? row.created_at.toISOString()
+        : String(row.created_at),
+  };
+}
+
+export class PgInvoiceStore {
+  constructor(pool) {
+    this.pool = pool;
+  }
+
+  async insertInvoice({ tenantId, customerEmail, amountCents, currency }) {
+    const res = await this.pool.query(
+      `INSERT INTO invoices (tenant_id, customer_email, amount_cents, currency)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, tenant_id, customer_email, amount_cents, currency, status, created_at`,
+      [tenantId, customerEmail, amountCents, currency],
+    );
+    return mapRow(res.rows[0]);
+  }
+
+  async listInvoices({ tenantId, status }) {
+    const params = [tenantId];
+    let sql = `SELECT id, tenant_id, customer_email, amount_cents, currency, status, created_at
+               FROM invoices
+               WHERE tenant_id = $1`;
+    if (status !== undefined) {
+      params.push(status);
+      sql += ` AND status = $2`;
+    }
+    sql += ` ORDER BY id DESC`;
+    const res = await this.pool.query(sql, params);
+    return res.rows.map(mapRow);
+  }
+
+  async getTenantTotals({ tenantId }) {
+    const res = await this.pool.query(
+      `SELECT COUNT(*)::bigint AS count, COALESCE(SUM(amount_cents), 0)::bigint AS total_cents
+       FROM invoices
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    return {
+      count: Number(res.rows[0].count),
+      totalCents: Number(res.rows[0].total_cents),
+    };
+  }
+}
