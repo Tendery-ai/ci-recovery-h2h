@@ -1,3 +1,7 @@
+function publicInvoice({ idempotencyKey, ...invoice }) {
+  return { ...invoice };
+}
+
 export class InMemoryInvoiceStore {
   constructor() {
     this._nextId = 1;
@@ -18,6 +22,16 @@ export class InMemoryInvoiceStore {
     return { ...record };
   }
 
+  async insertInvoiceIdempotent({ idempotencyKey, ...fields }) {
+    const existing = this._rows.find(
+      (row) => row.tenantId === fields.tenantId && row.idempotencyKey === idempotencyKey,
+    );
+    if (existing) return { invoice: publicInvoice(existing), created: false };
+    const invoice = await this.insertInvoice(fields);
+    this._rows[this._rows.length - 1].idempotencyKey = idempotencyKey;
+    return { invoice, created: true };
+  }
+
   async listInvoices({ tenantId, status }) {
     return this._rows
       .filter(
@@ -26,7 +40,7 @@ export class InMemoryInvoiceStore {
           (status === undefined || row.status === status),
       )
       .sort((a, b) => b.id - a.id)
-      .map((row) => ({ ...row }));
+      .map(publicInvoice);
   }
 
   async getTenantTotals({ tenantId }) {

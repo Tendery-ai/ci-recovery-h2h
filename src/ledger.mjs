@@ -1,6 +1,13 @@
-import { ValidationError } from "./errors.mjs";
+import { IdempotencyConflictError, ValidationError } from "./errors.mjs";
 
 const ALLOWED_CURRENCIES = new Set(["USD", "EUR", "GBP"]);
+
+function normalizeIdempotencyKey(value) {
+  if (value === undefined || value === null) return undefined;
+  const key = typeof value === "string" ? value.trim() : "";
+  if (!key) throw new ValidationError("idempotencyKey must be a non-empty string");
+  return key;
+}
 
 export class InvoiceLedger {
   constructor(store) {
@@ -26,12 +33,29 @@ export class InvoiceLedger {
       throw new ValidationError(`unsupported currency: ${currency}`);
     }
 
-    return this.store.insertInvoice({
+    const idempotencyKey = normalizeIdempotencyKey(input?.idempotencyKey);
+    if (idempotencyKey === undefined) {
+      return this.store.insertInvoice({
+        tenantId,
+        customerEmail,
+        amountCents,
+        currency,
+      });
+    }
+
+    const { invoice, created } = await this.store.insertInvoiceIdempotent({
       tenantId,
       customerEmail,
       amountCents,
       currency,
+      idempotencyKey,
     });
+    if (!created && (invoice.amountCents !== amountCents || invoice.currency !== currency)) {
+      throw new IdempotencyConflictError(
+        `idempotencyKey "${idempotencyKey}" was already used with a different amountCents or currency`,
+      );
+    }
+    return invoice;
   }
 
   async listInvoices({ tenantId, status } = {}) {

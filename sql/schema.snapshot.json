@@ -35,6 +35,11 @@
       "name": "created_at",
       "dataType": "timestamp with time zone",
       "nullable": false
+    },
+    {
+      "name": "idempotency_key",
+      "dataType": "text",
+      "nullable": true
     }
   ],
   "indexes": [
@@ -54,6 +59,15 @@
         "id"
       ],
       "partial": false
+    },
+    {
+      "name": "invoices_uq_tenant_idempotency",
+      "unique": true,
+      "columns": [
+        "tenant_id",
+        "idempotency_key"
+      ],
+      "partial": true
     }
   ]
 }

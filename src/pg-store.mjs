@@ -1,3 +1,6 @@
+const COLUMNS =
+  "id, tenant_id, customer_email, amount_cents, currency, status, created_at";
+
 function mapRow(row) {
   return {
     id: Number(row.id),
@@ -26,6 +29,31 @@ export class PgInvoiceStore {
       [tenantId, customerEmail, amountCents, currency],
     );
     return mapRow(res.rows[0]);
+  }
+
+  async insertInvoiceIdempotent({
+    tenantId,
+    customerEmail,
+    amountCents,
+    currency,
+    idempotencyKey,
+  }) {
+    const inserted = await this.pool.query(
+      `INSERT INTO invoices (tenant_id, customer_email, amount_cents, currency, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+       DO NOTHING
+       RETURNING ${COLUMNS}`,
+      [tenantId, customerEmail, amountCents, currency, idempotencyKey],
+    );
+    if (inserted.rows.length > 0) {
+      return { invoice: mapRow(inserted.rows[0]), created: true };
+    }
+    const existing = await this.pool.query(
+      `SELECT ${COLUMNS} FROM invoices WHERE tenant_id = $1 AND idempotency_key = $2`,
+      [tenantId, idempotencyKey],
+    );
+    return { invoice: mapRow(existing.rows[0]), created: false };
   }
 
   async listInvoices({ tenantId, status }) {
