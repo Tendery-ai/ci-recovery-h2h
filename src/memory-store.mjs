@@ -5,6 +5,31 @@ export class InMemoryInvoiceStore {
   }
 
   async insertInvoice({ tenantId, customerEmail, amountCents, currency }) {
+    return { ...this._insert({ tenantId, customerEmail, amountCents, currency }) };
+  }
+
+  async insertInvoiceIdempotent({
+    tenantId,
+    customerEmail,
+    amountCents,
+    currency,
+    idempotencyKey,
+  }) {
+    const existing = this._rows.find(
+      (row) => row.tenantId === tenantId && row.idempotencyKey === idempotencyKey,
+    );
+    if (existing) return { invoice: { ...existing }, created: false };
+    const record = this._insert({
+      tenantId,
+      customerEmail,
+      amountCents,
+      currency,
+      idempotencyKey,
+    });
+    return { invoice: { ...record }, created: true };
+  }
+
+  _insert({ tenantId, customerEmail, amountCents, currency, idempotencyKey = null }) {
     const record = {
       id: this._nextId++,
       tenantId,
@@ -12,10 +37,11 @@ export class InMemoryInvoiceStore {
       amountCents,
       currency,
       status: "open",
+      idempotencyKey,
       createdAt: new Date().toISOString(),
     };
     this._rows.push(record);
-    return { ...record };
+    return record;
   }
 
   async listInvoices({ tenantId, status }) {

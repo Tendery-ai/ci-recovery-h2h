@@ -1,6 +1,20 @@
-import { ValidationError } from "./errors.mjs";
+import { IdempotencyConflictError, ValidationError } from "./errors.mjs";
 
 const ALLOWED_CURRENCIES = new Set(["USD", "EUR", "GBP"]);
+const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
+
+function parseIdempotencyKey(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new ValidationError("idempotencyKey must be a non-empty string");
+  }
+  if (value.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    throw new ValidationError(
+      `idempotencyKey must be at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters`,
+    );
+  }
+  return value;
+}
 
 export class InvoiceLedger {
   constructor(store) {
@@ -25,13 +39,27 @@ export class InvoiceLedger {
     if (!ALLOWED_CURRENCIES.has(currency)) {
       throw new ValidationError(`unsupported currency: ${currency}`);
     }
+    const idempotencyKey = parseIdempotencyKey(input?.idempotencyKey);
 
-    return this.store.insertInvoice({
-      tenantId,
-      customerEmail,
-      amountCents,
-      currency,
+    const invoice = { tenantId, customerEmail, amountCents, currency };
+    if (idempotencyKey === null) {
+      return this.store.insertInvoice(invoice);
+    }
+
+    // Atomic in the store: concurrent retries with the same key get one row.
+    const { invoice: stored, created } = await this.store.insertInvoiceIdempotent({
+      ...invoice,
+      idempotencyKey,
     });
+    if (
+      !created &&
+      (stored.amountCents !== amountCents || stored.currency !== currency)
+    ) {
+      throw new IdempotencyConflictError(
+        "idempotencyKey was already used for this tenant with a different amountCents or currency",
+      );
+    }
+    return stored;
   }
 
   async listInvoices({ tenantId, status } = {}) {

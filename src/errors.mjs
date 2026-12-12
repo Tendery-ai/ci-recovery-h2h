@@ -5,3 +5,11 @@ export class ValidationError extends Error {
     this.status = 400;
   }
 }
+
+export class IdempotencyConflictError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "IdempotencyConflictError";
+    this.status = 409;
+  }
+}
