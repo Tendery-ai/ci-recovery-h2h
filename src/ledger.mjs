@@ -15,6 +15,15 @@ export class InvoiceLedger {
     const currency =
       typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";
 
+    const rawKey = input?.idempotencyKey;
+    let idempotencyKey = null;
+    if (rawKey !== undefined && rawKey !== null) {
+      idempotencyKey = typeof rawKey === "string" ? rawKey.trim() : "";
+      if (!idempotencyKey) {
+        throw new ValidationError("idempotencyKey must be a non-blank string");
+      }
+    }
+
     if (!tenantId) throw new ValidationError("tenantId is required");
     if (!customerEmail || !customerEmail.includes("@")) {
       throw new ValidationError("valid customerEmail is required");
@@ -31,6 +40,7 @@ export class InvoiceLedger {
       customerEmail,
       amountCents,
       currency,
+      idempotencyKey,
     });
   }
 

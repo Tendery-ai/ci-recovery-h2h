@@ -1,3 +1,8 @@
+import { IdempotencyConflictError } from "./errors.mjs";
+
+const COLUMNS =
+  "id, tenant_id, customer_email, amount_cents, currency, status, created_at";
+
 function mapRow(row) {
   return {
     id: Number(row.id),
@@ -18,14 +23,47 @@ export class PgInvoiceStore {
     this.pool = pool;
   }
 
-  async insertInvoice({ tenantId, customerEmail, amountCents, currency }) {
-    const res = await this.pool.query(
-      `INSERT INTO invoices (tenant_id, customer_email, amount_cents, currency)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, tenant_id, customer_email, amount_cents, currency, status, created_at`,
-      [tenantId, customerEmail, amountCents, currency],
+  async insertInvoice({
+    tenantId,
+    customerEmail,
+    amountCents,
+    currency,
+    idempotencyKey = null,
+  }) {
+    if (idempotencyKey === null) {
+      const res = await this.pool.query(
+        `INSERT INTO invoices (tenant_id, customer_email, amount_cents, currency)
+         VALUES ($1, $2, $3, $4)
+         RETURNING ${COLUMNS}`,
+        [tenantId, customerEmail, amountCents, currency],
+      );
+      return mapRow(res.rows[0]);
+    }
+
+    // The partial unique index makes the dedupe atomic: a concurrent retry
+    // waits for the first insert to commit, then does nothing.
+    const inserted = await this.pool.query(
+      `INSERT INTO invoices (tenant_id, customer_email, amount_cents, currency, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+       DO NOTHING
+       RETURNING ${COLUMNS}`,
+      [tenantId, customerEmail, amountCents, currency, idempotencyKey],
     );
-    return mapRow(res.rows[0]);
+    if (inserted.rows.length > 0) return mapRow(inserted.rows[0]);
+
+    const found = await this.pool.query(
+      `SELECT ${COLUMNS} FROM invoices
+       WHERE tenant_id = $1 AND idempotency_key = $2`,
+      [tenantId, idempotencyKey],
+    );
+    const existing = mapRow(found.rows[0]);
+    if (existing.amountCents !== amountCents || existing.currency !== currency) {
+      throw new IdempotencyConflictError(
+        "idempotencyKey was already used with a different amountCents or currency",
+      );
+    }
+    return existing;
   }
 
   async listInvoices({ tenantId, status }) {
